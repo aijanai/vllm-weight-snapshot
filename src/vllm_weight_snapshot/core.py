@@ -24,9 +24,9 @@ import regex as re
 import torch
 from torch import nn
 
+from vllm_weight_snapshot import _env as envs
 from vllm.logger import init_logger
 from vllm.triton_utils import tl, triton
-from vllm_weight_snapshot import _env as envs
 
 logger = init_logger(__name__)
 
@@ -285,19 +285,35 @@ def _round_up4(n: int) -> int:
 
 
 def _checksums(tensors) -> list[list[int]]:
-    """Checksums of many tensors with one device sync per device."""
-    accs = {}
+    """Checksums of many tensors with one device sync. Host tensors are staged
+    through a GPU buffer, which is far faster than summing them on the CPU."""
+    gpu = (
+        torch.device("cuda", torch.cuda.current_device())
+        if torch.cuda.is_available()
+        else None
+    )
+    dev = gpu or torch.device("cpu")
+    acc = torch.zeros(len(tensors), 2, dtype=torch.int64, device=dev)
+    scratch = None
+    host = 0
     for i, t in enumerate(tensors):
-        dev = t.device
-        if dev not in accs:
-            accs[dev] = torch.zeros(len(tensors), 2, dtype=torch.int64, device=dev)
-        _Checksum(accs[dev][i]).update(_as_bytes(t), 0)
-    out = [[0, 0] for _ in tensors]
-    for acc in accs.values():
-        for i, v in enumerate(acc.tolist()):
-            if v != [0, 0]:
-                out[i] = v
-    return out
+        src = _as_bytes(t)
+        c = _Checksum(acc[i])
+        if src.device == dev:
+            c.update(src, 0)
+            continue
+        host += src.numel()
+        if scratch is None:
+            scratch = torch.empty(_CHUNK, dtype=torch.uint8, device=dev)
+        for off in range(0, src.numel(), _CHUNK):
+            n = min(_CHUNK, src.numel() - off)
+            scratch[:n].copy_(src[off : off + n])
+            c.update(scratch[:n], off)
+    if host:
+        logger.info(
+            "Weight snapshot checksums staged %.2f GiB of host tensors", host / 2**30
+        )
+    return acc.tolist()
 
 
 def _checksum(t: torch.Tensor) -> list[int]:
