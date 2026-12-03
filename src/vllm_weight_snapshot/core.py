@@ -12,6 +12,7 @@ Enabled with VLLM_WEIGHT_SNAPSHOT_DIR; see load_model().
 
 import contextlib
 import json
+import logging
 import mmap
 import os
 import time
@@ -25,10 +26,16 @@ import torch
 from torch import nn
 
 from vllm_weight_snapshot import _env as envs
-from vllm.logger import init_logger
-from vllm.triton_utils import tl, triton
 
-logger = init_logger("vllm.weight_snapshot")  # under vLLM's configured "vllm" logger
+try:  # the CUDA checksum kernel; without Triton only the CPU path is available
+    import triton
+    import triton.language as tl
+except ImportError:  # pragma: no cover
+    triton = tl = None
+
+logger = logging.getLogger(
+    "vllm.weight_snapshot"
+)  # under vLLM's configured "vllm" logger
 
 _ALIGN = 4096
 _CHUNK = 256 << 20
@@ -229,14 +236,16 @@ def _as_bytes(t: torch.Tensor) -> torch.Tensor:
     return t.detach().contiguous().reshape(-1).view(torch.uint8)
 
 
-@triton.jit
-def _checksum_kernel(words, n, start, acc, BLOCK: tl.constexpr):
-    # a += x, b += (start + i + 1) * x over uint32 words, wrapping mod 2^64.
-    offs = tl.program_id(0).to(tl.int64) * BLOCK + tl.arange(0, BLOCK)
-    mask = offs < n
-    x = tl.load(words + offs, mask=mask, other=0).to(tl.int64) & 0xFFFFFFFF
-    tl.atomic_add(acc, tl.sum(x, axis=0))
-    tl.atomic_add(acc + 1, tl.sum(x * (start + offs + 1), axis=0))
+if triton is not None:
+
+    @triton.jit
+    def _checksum_kernel(words, n, start, acc, BLOCK: tl.constexpr):
+        # a += x, b += (start + i + 1) * x over uint32 words, wrapping mod 2^64.
+        offs = tl.program_id(0).to(tl.int64) * BLOCK + tl.arange(0, BLOCK)
+        mask = offs < n
+        x = tl.load(words + offs, mask=mask, other=0).to(tl.int64) & 0xFFFFFFFF
+        tl.atomic_add(acc, tl.sum(x, axis=0))
+        tl.atomic_add(acc + 1, tl.sum(x * (start + offs + 1), axis=0))
 
 
 _MASK64 = (1 << 64) - 1
@@ -263,7 +272,7 @@ class _Checksum:
         n, start = words.numel(), byte_off // 4
         if n == 0:
             return
-        if words.is_cuda:
+        if words.is_cuda and triton is not None:
             grid = (triton.cdiv(n, _SUM_BLOCK),)
             _checksum_kernel[grid](words, n, start, self.acc, BLOCK=_SUM_BLOCK)
             return
@@ -580,7 +589,7 @@ def _bind(roots, key: str, t) -> bool:
 
 
 def _create(roots, key: str, e: dict):
-    root_name, mod_name, path = key.split("/", 2)
+    root_name, mod_name, _path = key.split("/", 2)
     module = roots[root_name].get_submodule(mod_name)
     device = next(module.parameters(), torch.empty(0, device="cuda")).device
     dtype = getattr(torch, e["dtype"].removeprefix("torch."))

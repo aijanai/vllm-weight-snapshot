@@ -2,6 +2,7 @@
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 """Weight snapshot: save/restore of post-processed model state."""
 
+import importlib.util
 import os
 import sys
 import types
@@ -15,6 +16,9 @@ from torch import nn
 from vllm_weight_snapshot import core as ws
 
 cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
+needs_vllm = pytest.mark.skipif(
+    importlib.util.find_spec("vllm") is None, reason="needs vLLM"
+)
 
 
 class _Quant:
@@ -245,6 +249,7 @@ def _hf_snapshot(root, repo, commit):
     return d
 
 
+@needs_vllm
 @pytest.mark.cpu_test
 def test_key_ignores_where_the_hf_checkpoint_lives(tmp_path):
     a = _hf_snapshot(tmp_path / "a", "org/model", "abc123")
@@ -252,6 +257,7 @@ def test_key_ignores_where_the_hf_checkpoint_lives(tmp_path):
     assert ws.weights_key(_config(str(a))) == ws.weights_key(_config(str(b)))
 
 
+@needs_vllm
 @pytest.mark.cpu_test
 def test_key_changes_with_weight_shaping_settings(tmp_path):
     d = str(_hf_snapshot(tmp_path, "org/model", "abc123"))
@@ -263,6 +269,7 @@ def test_key_changes_with_weight_shaping_settings(tmp_path):
     assert base != ws.weights_key(_config(other))
 
 
+@needs_vllm
 @pytest.mark.cpu_test
 def test_key_changes_with_expert_layout(tmp_path):
     d = str(_hf_snapshot(tmp_path, "org/model", "abc123"))
@@ -272,6 +279,7 @@ def test_key_changes_with_expert_layout(tmp_path):
     assert ep != ws.weights_key(_config(d, ep=True, dp=2))
 
 
+@needs_vllm
 @pytest.mark.cpu_test
 def test_key_of_local_dir_tracks_weight_files(tmp_path):
     d = tmp_path / "local"
@@ -320,6 +328,7 @@ def test_clear_and_rebuild_are_exclusive(tmp_path):
         ws.resolve(str(tmp_path), "aaa", 0, clear=True, rebuild=True)
 
 
+@needs_vllm
 @cuda
 def test_restore_fills_dummy_weights_with_plausible_bytes():
     from vllm.model_executor.model_loader import dummy_loader

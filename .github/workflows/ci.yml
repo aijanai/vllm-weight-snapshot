@@ -1,0 +1,21 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # CPU-only torch keeps the job small; CUDA and vLLM tests skip themselves.
+      - run: pip install torch numpy regex pytest ruff --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple
+      - run: ruff check src tests
+      - run: ruff format --check src tests
+      - run: pip install --no-deps -e .
+      - run: pytest -q tests
