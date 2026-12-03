@@ -22,6 +22,12 @@ The first start loads normally and saves the snapshot; later starts with the sam
 | `VLLM_WEIGHT_SNAPSHOT_AUDIT=1` | Lists CUDA tensors the snapshot does not cover |
 | `VLLM_WEIGHT_SNAPSHOT_SKIP_FUNCS` | `module:function` list of pure weight-preparation functions to skip on restore |
 
+vLLM logs `Unknown vLLM environment variable detected: VLLM_WEIGHT_SNAPSHOT_DIR` at startup: the variables keep the names used in the vLLM pull requests, which vLLM itself does not list yet. The warning is harmless.
+
+## Tested
+
+vLLM 0.34.0 official image (`vllm/vllm-openai:v0.34.0`, unmodified), DGX Spark (GB10), Qwen3.8 27B NVFP4 with MTP, plugin installed with `pip install --no-deps`: the first start saved a 21 GB snapshot; the warm-up and three restarts restored it (no checkpoint shard reads, model build 3.4 s) and reached ready in 39.5 s each, with identical greedy output across all five starts. The first start took 255.8 s, but it also built compile caches from scratch, so the difference is not the snapshot's alone.
+
 ## Reuse and integrity
 
 The hash covers the checkpoint (repo@commit), quantization, dtypes, parallel layout, speculative config, GPU and software versions, so any change makes a restart load normally. The checkpoint's location is not part of it, so the directory can be copied to another machine with the same GPU and image.

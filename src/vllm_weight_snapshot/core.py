@@ -28,7 +28,7 @@ from vllm_weight_snapshot import _env as envs
 from vllm.logger import init_logger
 from vllm.triton_utils import tl, triton
 
-logger = init_logger(__name__)
+logger = init_logger("vllm.weight_snapshot")  # under vLLM's configured "vllm" logger
 
 _ALIGN = 4096
 _CHUNK = 256 << 20
