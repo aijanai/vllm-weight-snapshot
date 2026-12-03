@@ -22,3 +22,6 @@ version = { attr = "vllm_weight_snapshot.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.pytest.ini_options]
+markers = ["cpu_test: runs without a GPU (kept from the vLLM test suite)"]

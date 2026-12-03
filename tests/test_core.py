@@ -168,6 +168,7 @@ def _data_offset(path):
     return ws._round_up(hlen + 12)
 
 
+@cuda
 def test_corrupt_tensor_bytes_are_rejected(tmp_path):
     path = tmp_path / "snap.bin"
     ws.save(_roots(_Toy()), path)
@@ -178,6 +179,7 @@ def test_corrupt_tensor_bytes_are_rejected(tmp_path):
         ws.restore(_roots(_Toy()), path)
 
 
+@cuda
 def test_corrupt_header_is_rejected(tmp_path):
     path = tmp_path / "snap.bin"
     ws.save(_roots(_Toy()), path)
@@ -188,6 +190,7 @@ def test_corrupt_header_is_rejected(tmp_path):
         ws.restore(_roots(_Toy()), path)
 
 
+@cuda
 def test_save_is_not_published_when_disk_bytes_differ(tmp_path, monkeypatch):
     path = tmp_path / "snap.bin"
     real = ws._pread_exact
@@ -203,6 +206,7 @@ def test_save_is_not_published_when_disk_bytes_differ(tmp_path, monkeypatch):
     assert not list(tmp_path.glob("*.tmp*"))
 
 
+@cuda
 def test_old_format_is_rejected(tmp_path, monkeypatch):
     path = tmp_path / "snap.bin"
     monkeypatch.setattr(ws, "_MAGIC", "vllm-weight-snapshot-v0")
