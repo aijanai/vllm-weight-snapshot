@@ -28,6 +28,37 @@ vLLM logs `Unknown vLLM environment variable detected: VLLM_WEIGHT_SNAPSHOT_DIR`
 
 vLLM 0.34.0 official image (`vllm/vllm-openai:v0.34.0`, unmodified), DGX Spark (GB10), Qwen3.8 27B NVFP4 with MTP, plugin installed with `pip install --no-deps`: the first start saved a 21 GB snapshot; the warm-up and three restarts restored it (no checkpoint shard reads, model build 3.4 s) and reached ready in 39.5 s each, with identical greedy output across all five starts. The first start took 255.8 s, but it also built compile caches from scratch, so the difference is not the snapshot's alone.
 
+## Fresh containers: keep the compile caches too
+
+A snapshot skips weight loading; a fresh container or machine still rebuilds Triton, Inductor, FlashInfer JIT/autotune and CUDA ComputeCache caches, which dominate its first start. `vllm-weight-snapshot-env` prints the exports that put them next to the snapshot:
+
+```bash
+eval "$(vllm-weight-snapshot-env /path/to/snapshots)"   # also sets VLLM_WEIGHT_SNAPSHOT_DIR
+vllm serve <model> ...
+```
+
+Measured on DGX Spark (GB10), unmodified `vllm/vllm-openai:v0.34.0`, Qwen3.8 27B NVFP4 with MTP, every start in a new container with a private `HOME`: with an empty directory the first start took 251.7-257.8 s (n=3); reusing the directory filled by a previous container it took 44.1-50.2 s (n=3), greedy output identical. The caches take 169 MB.
+
+## Compared with vLLM Fast Start
+
+vLLM ships "Fast Start" (`vllm preload` plus `--load-format ipc_cache`, [docs](https://docs.vllm.ai/en/latest/features/preload.html)): a daemon per GPU keeps the prepared weights in GPU memory and restarting engines map them zero-copy. When it applies, it avoids even the disk read. The two differ in scope:
+
+| | Weight snapshot (this plugin) | vLLM Fast Start |
+|---|---|---|
+| Survives a reboot or a new container | Yes, the snapshot is a file | No, the weights live in a running daemon |
+| Copy to another machine | Yes, same GPU and image | No |
+| Extra process holding GPU memory | No | Yes, the daemon |
+| Quantization methods | Any: it saves the state after preparation | Only methods that declare support for pre-processed weights |
+
+On DGX Spark with Qwen3.8 27B NVFP4 + MTP (same node, warm compile caches, n=3 after a warm-up, identical greedy output):
+
+| vLLM | Plain restart | Weight snapshot | Fast Start |
+|---|---|---|---|
+| 0.34.0 | 46.0-47.6 s | 39.3-39.8 s | not usable: falls back to disk, 46.1-47.6 s |
+| nightly 0.35.0rc1.dev208 | 46.6-49.2 s (one 88.3 s outlier) | 29.5-30.5 s | not usable: falls back to disk, 43.0-49.6 s |
+
+`vllm preload` stops with `UnsupportedQuantForIPCError` on `linear_attn.in_proj_qkvz` (`ModelOptLinearMethod does not support loading from pre-processed weights`) in both versions. For models and quantizations that Fast Start supports, and while the machine stays up, it is the better choice.
+
 ## Reuse and integrity
 
 The hash covers the checkpoint (repo@commit), quantization, dtypes, parallel layout, speculative config, GPU and software versions, so any change makes a restart load normally. The checkpoint's location is not part of it, so the directory can be copied to another machine with the same GPU and image.

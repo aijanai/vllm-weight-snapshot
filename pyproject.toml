@@ -14,6 +14,9 @@ dependencies = ["numpy"]  # torch, triton and vllm come from the serving environ
 [project.optional-dependencies]
 test = ["pytest"]
 
+[project.scripts]
+vllm-weight-snapshot-env = "vllm_weight_snapshot.env:main"
+
 [project.entry-points."vllm.general_plugins"]
 weight_snapshot = "vllm_weight_snapshot.plugin:register"
 

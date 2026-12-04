@@ -441,3 +441,13 @@ def test_audit_reports_cuda_state_outside_the_snapshot(tmp_path, caplog):
         ws._audit(_roots(model), tensors)
     assert "uncovered CUDA storages" in caplog.text
     del hidden
+
+
+def test_env_exports_put_every_cache_under_the_snapshot_dir(tmp_path):
+    from vllm_weight_snapshot import env
+
+    out = env.exports(str(tmp_path))
+    assert out["VLLM_WEIGHT_SNAPSHOT_DIR"] == str(tmp_path.resolve())
+    for k, v in out.items():
+        if k not in ("VLLM_WEIGHT_SNAPSHOT_DIR", "CUDA_CACHE_MAXSIZE"):
+            assert v.startswith(str(tmp_path.resolve() / "caches")), k
