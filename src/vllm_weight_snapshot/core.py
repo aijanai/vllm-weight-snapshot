@@ -603,8 +603,10 @@ _TOKEN = re.compile(r"\.([A-Za-z_][A-Za-z0-9_]*)|\[(\d+|'[^']*')\]")
 def _set_path(obj, path: str, value, create: bool = False) -> None:
     """Set a value at an attribute/index path such as `a.b[0]['k']`.
 
-    With create, missing attributes and list slots on the way are added."""
+    With create, missing attributes and list or tuple slots on the way are
+    added; a tuple is rebuilt and stored back in its parent."""
     steps = [(m[1], m[2]) for m in _TOKEN.finditer("." + path)]
+    parent = key = None
     for i, (attr, idx) in enumerate(steps):
         last = i == len(steps) - 1
         nxt_is_index = not last and steps[i + 1][0] is None
@@ -614,15 +616,33 @@ def _set_path(obj, path: str, value, create: bool = False) -> None:
             else:
                 if create and getattr(obj, attr, None) is None:
                     setattr(obj, attr, [] if nxt_is_index else None)
+                parent, key = obj, ("attr", attr)
                 obj = getattr(obj, attr)
         else:
             k = idx[1:-1] if idx.startswith("'") else int(idx)
+            if create and isinstance(obj, tuple) and isinstance(k, int) and parent:
+                obj = list(obj)
+                _put(parent, key, obj)
+                frozen = (parent, key)
+            else:
+                frozen = None
             if create and isinstance(obj, list) and isinstance(k, int):
                 obj.extend([None] * (k + 1 - len(obj)))
             if last:
                 obj[k] = value
-            else:
+            if frozen:
+                _put(*frozen, tuple(obj))
+            if not last:
+                parent, key = obj, ("item", k)
                 obj = obj[k]
+
+
+def _put(parent, key, value) -> None:
+    kind, k = key
+    if kind == "attr":
+        setattr(parent, k, value)
+    else:
+        parent[k] = value
 
 
 def _restore_scalars(roots, saved: dict, now: dict) -> None:

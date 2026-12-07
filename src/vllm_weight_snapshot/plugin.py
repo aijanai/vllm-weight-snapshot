@@ -15,7 +15,11 @@ _patched = False
 
 def register() -> None:
     global _patched
-    if _patched or not os.getenv("VLLM_WEIGHT_SNAPSHOT_DIR"):
+    if _patched:
+        return
+    _patched = True
+    _patch_fused_finalize()
+    if not os.getenv("VLLM_WEIGHT_SNAPSHOT_DIR"):
         return
     try:
         import vllm.device_allocator.weight_snapshot  # noqa: F401
@@ -27,7 +31,6 @@ def register() -> None:
     from vllm.v1.worker import gpu_worker
 
     gpu_worker.Worker.load_model = _wrap(gpu_worker.Worker.load_model)
-    _patched = True
 
 
 def _wrap(original):
@@ -60,3 +63,36 @@ def _wrap(original):
             del runner.load_model
 
     return load_model
+
+
+def _fused_finalize_setting() -> bool | None:
+    value = os.getenv("VLLM_FLASHINFER_MOE_FUSED_FINALIZE")
+    return None if value is None else bool(int(value))
+
+
+def _patch_fused_finalize() -> None:
+    """VLLM_FLASHINFER_MOE_FUSED_FINALIZE=0 asks FlashInfer's CUTLASS MoE for the
+    deterministic finalize; 1 allows the fused (atomic) one; unset keeps
+    FlashInfer's default. Same variable as vllm-project/vllm#66905."""
+    setting = _fused_finalize_setting()
+    if setting is None:
+        return
+    try:
+        from vllm.model_executor.layers.fused_moe.experts import (
+            flashinfer_cutlass_moe as mod,
+        )
+    except ImportError:
+        logger.warning("FlashInfer CUTLASS MoE not found; fused finalize unchanged")
+        return
+    fn = mod.flashinfer_cutlass_fused_moe
+    if getattr(fn, "_weight_snapshot_fused_finalize", None) is not None:
+        return
+
+    @functools.wraps(fn)
+    def call(*args, **kwargs):
+        kwargs.setdefault("use_fused_finalize", setting)
+        return fn(*args, **kwargs)
+
+    call._weight_snapshot_fused_finalize = setting
+    mod.flashinfer_cutlass_fused_moe = call
+    logger.info("FlashInfer MoE fused finalize forced to %s", setting)

@@ -451,3 +451,15 @@ def test_env_exports_put_every_cache_under_the_snapshot_dir(tmp_path):
     for k, v in out.items():
         if k not in ("VLLM_WEIGHT_SNAPSHOT_DIR", "CUDA_CACHE_MAXSIZE"):
             assert v.startswith(str(tmp_path.resolve() / "caches")), k
+
+
+def test_set_path_fills_an_empty_tuple_slot():
+    class Holder:
+        splits = ()
+
+    h = Holder()
+    for i in range(3):
+        ws._set_path(h, f"splits[{i}]", i * 10, create=True)
+    assert h.splits == (0, 10, 20)
+    ws._set_path(h, "splits[1]", 11, create=True)
+    assert h.splits == (0, 11, 20)

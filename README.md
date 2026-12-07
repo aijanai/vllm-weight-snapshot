@@ -21,12 +21,23 @@ The first start loads normally and saves the snapshot; later starts with the sam
 | `VLLM_WEIGHT_SNAPSHOT_CLEAR=1` | Deletes every snapshot of this rank and loads normally |
 | `VLLM_WEIGHT_SNAPSHOT_AUDIT=1` | Lists CUDA tensors the snapshot does not cover |
 | `VLLM_WEIGHT_SNAPSHOT_SKIP_FUNCS` | `module:function` list of pure weight-preparation functions to skip on restore |
+| `VLLM_FLASHINFER_MOE_FUSED_FINALIZE` | `0`: FlashInfer CUTLASS MoE uses its deterministic finalize; `1`: allows the fused (atomic) one; unset: FlashInfer's default. Works without a snapshot too |
 
 vLLM logs `Unknown vLLM environment variable detected: VLLM_WEIGHT_SNAPSHOT_DIR` at startup: the variables keep the names used in the vLLM pull requests, which vLLM itself does not list yet. The warning is harmless.
 
 ## Tested
 
-vLLM 0.34.0 official image (`vllm/vllm-openai:v0.34.0`, unmodified), DGX Spark (GB10), Qwen3.8 27B NVFP4 with MTP, plugin installed with `pip install --no-deps`: the first start saved a 21 GB snapshot; the warm-up and three restarts restored it (no checkpoint shard reads, model build 3.4 s) and reached ready in 39.5 s each, with identical greedy output across all five starts. The first start took 255.8 s, but it also built compile caches from scratch, so the difference is not the snapshot's alone.
+Unmodified `vllm/vllm-openai:v0.34.0` on DGX Spark (GB10), plugin installed with `pip install --no-deps`, one exclusive node per model, warm compile caches, three starts after a discarded warm-up, page cache dropped before every start:
+
+| Model | Plain restart | With the snapshot | Restore |
+|---|---|---|---|
+| Qwen3.8 27B NVFP4 + MTP | 57.4-59.9 s | 40.3-41.3 s | 19.6 GiB in 3.0-3.2 s |
+| Qwen3.8 Flash-Next NVFP4 + MTP | 125.1-134.2 s | 69.2-71.3 s | 98.4 GiB in 9.2-9.4 s |
+| Nemotron 3.5 Super VL NVFP4 + DFlash | 67.8-68.9 s | 42.9-44.0 s | 68.3 GiB in 7.2-7.5 s |
+| Nemotron 3.5 Bolt 24GB + DFlash | 169.3-176.9 s | 69.3-72.7 s | 21.9 GiB in 3.1-3.4 s |
+| Qwen3.8 27B, TP=2 across two Sparks | 48.1-69.4 s | 42.6-47.0 s | 9.8 GiB per rank in 2.6-2.7 s |
+
+Greedy output matches between plain and snapshot starts. Flash-Next and Super VL vary from start to start in both arms, because of FlashInfer's fused MoE finalize; with `VLLM_FLASHINFER_MOE_FUSED_FINALIZE=0` Super VL gave the same text in all eight requests over four starts.
 
 ## Fresh containers: keep the compile caches too
 
