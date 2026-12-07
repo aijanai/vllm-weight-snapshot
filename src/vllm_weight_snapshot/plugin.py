@@ -19,6 +19,11 @@ def register() -> None:
         return
     _patched = True
     _patch_fused_finalize()
+    gdn = os.getenv("VLLM_WEIGHT_SNAPSHOT_GDN_CACHE")
+    if gdn != "0" and (gdn == "1" or os.getenv("VLLM_WEIGHT_SNAPSHOT_DIR")):
+        from vllm_weight_snapshot import gdn_cache
+
+        gdn_cache.install()
     if not os.getenv("VLLM_WEIGHT_SNAPSHOT_DIR"):
         return
     try:

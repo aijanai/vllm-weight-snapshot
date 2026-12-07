@@ -21,6 +21,7 @@ The first start loads normally and saves the snapshot; later starts with the sam
 | `VLLM_WEIGHT_SNAPSHOT_CLEAR=1` | Deletes every snapshot of this rank and loads normally |
 | `VLLM_WEIGHT_SNAPSHOT_AUDIT=1` | Lists CUDA tensors the snapshot does not cover |
 | `VLLM_WEIGHT_SNAPSHOT_SKIP_FUNCS` | `module:function` list of pure weight-preparation functions to skip on restore |
+| `VLLM_WEIGHT_SNAPSHOT_GDN_CACHE` | On by default with a snapshot directory (`0` turns it off, `1` turns it on without one): on FlashInfer < 0.7.5 keeps the compiled GDN prefill kernels on disk, a backport of flashinfer-ai/flashinfer#9357. Qwen3.8 27B restart on vLLM 0.34.0, GB10: 41.8-42.4 s without, 31.5-32.0 s with, same text |
 | `VLLM_FLASHINFER_MOE_FUSED_FINALIZE` | `0`: FlashInfer CUTLASS MoE uses its deterministic finalize; `1`: allows the fused (atomic) one; unset: FlashInfer's default. Works without a snapshot too |
 
 vLLM logs `Unknown vLLM environment variable detected: VLLM_WEIGHT_SNAPSHOT_DIR` at startup: the variables keep the names used in the vLLM pull requests, which vLLM itself does not list yet. The warning is harmless.
