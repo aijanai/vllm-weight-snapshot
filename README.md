@@ -40,6 +40,18 @@ Unmodified `vllm/vllm-openai:v0.34.0` on DGX Spark (GB10), plugin installed with
 
 Greedy output matches between plain and snapshot starts. Flash-Next and Super VL vary from start to start in both arms, because of FlashInfer's fused MoE finalize; with `VLLM_FLASHINFER_MOE_FUSED_FINALIZE=0` Super VL gave the same text in all eight requests over four starts.
 
+## Where a restart's time goes
+
+Qwen3.8 27B NVFP4 + MTP, same setup as above, three starts after a warm-up per row, identical greedy text throughout:
+
+| Configuration | Restart |
+| --- | --- |
+| Plain vLLM 0.34.0 | 57.4-59.9 s |
+| Weight snapshot | 40.3-41.3 s |
+| Weight snapshot + GDN kernel disk cache (0.4.0, default) | 30.9-31.5 s |
+
+The table above (per model) was measured with 0.3.0, before the GDN cache. Of the remaining ~31 s, roughly 8 s are process start and imports, 5 s building the model with dummy weights, 3-5 s reading the snapshot, and 3 s autotune (already read from vLLM's on-disk cache) and CUDA graph capture. None of these can be saved to disk the way the weights and compiled kernels are: forcing `fork` instead of `spawn` gave 30.5-31.4 s, and the imports that look avoidable mostly load modules `vllm serve` needs anyway.
+
 ## Fresh containers: keep the compile caches too
 
 A snapshot skips weight loading; a fresh container or machine still rebuilds Triton, Inductor, FlashInfer JIT/autotune and CUDA ComputeCache caches, which dominate its first start. `vllm-weight-snapshot-env` prints the exports that put them next to the snapshot:
